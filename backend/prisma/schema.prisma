@@ -1,0 +1,206 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STUDENT
+  ADMIN
+}
+
+enum EnrollmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotificationType {
+  ENROLLMENT_STATUS
+  COURSE_UPDATE
+  SYSTEM
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+
+model User {
+  id                 String         @id @default(uuid())
+  name               String
+  email              String         @unique
+  registrationNumber String?        @unique
+  passwordHash       String
+  role               Role
+  isActive           Boolean        @default(true)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  studentProfile     StudentProfile?
+  enrollments        Enrollment[]
+  notifications      Notification[]
+  reviewedEnrollments Enrollment[]  @relation("EnrollmentReviewedBy")
+  auditLogs          AuditLog[]
+  feeTransactions    FeeTransaction[]
+  miscellaneousFees  MiscellaneousFee[]
+  attendanceRecords  Attendance[]
+
+  @@index([role])
+  @@index([registrationNumber])
+}
+
+model StudentProfile {
+  id         String   @id @default(uuid())
+  userId     String   @unique
+  phone      String?
+  address    String?
+  department String?
+  year       Int?
+  dateOfBirth DateTime?
+  avatarUrl  String?
+  additionalDetails Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Course {
+  id          String   @id @default(uuid())
+  code        String   @unique
+  name        String
+  description String?
+  credits     Int
+  capacity    Int
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  enrollments    Enrollment[]
+  attendances    Attendance[]
+  prerequisites  CoursePrerequisite[] @relation("CoursePrerequisites")
+  requiredFor    CoursePrerequisite[] @relation("CourseRequiredFor")
+
+  @@index([isActive])
+  @@index([code, name])
+}
+
+model CoursePrerequisite {
+  id                    String @id @default(uuid())
+  courseId              String
+  prerequisiteCourseId  String
+
+  course             Course @relation("CoursePrerequisites", fields: [courseId], references: [id], onDelete: Cascade)
+  prerequisiteCourse Course @relation("CourseRequiredFor", fields: [prerequisiteCourseId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, prerequisiteCourseId])
+  @@index([prerequisiteCourseId])
+}
+
+model Enrollment {
+  id           String           @id @default(uuid())
+  userId       String
+  courseId     String
+  status       EnrollmentStatus @default(PENDING)
+  remark       String?
+  requestedAt  DateTime         @default(now())
+  reviewedAt   DateTime?
+  reviewedById String?
+
+  user       User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course     Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  reviewedBy User? @relation("EnrollmentReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, courseId])
+  @@index([status])
+  @@index([courseId, status])
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType @default(SYSTEM)
+  readAt    DateTime?
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  adminId   String
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  admin User @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, createdAt])
+  @@index([entity, createdAt])
+}
+
+model FeeTransaction {
+  id                String            @id @default(uuid())
+  userId            String
+  semester          Int
+  registrationFee   Float             @default(0)
+  hostelFee         Float             @default(0)
+  fine              Float             @default(0)
+  totalAmount       Float             @default(0)
+  transactionAmount Float             @default(0)
+  status            TransactionStatus @default(PENDING)
+  message           String?
+  transactionDate   DateTime          @default(now())
+  createdAt         DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, transactionDate])
+  @@index([status])
+}
+
+model MiscellaneousFee {
+  id          String            @id @default(uuid())
+  userId      String
+  feeType     String
+  amount      Float             @default(0)
+  dueDate     DateTime?
+  paidAt      DateTime?
+  status      TransactionStatus @default(PENDING)
+  description String?
+  createdAt   DateTime          @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model Attendance {
+  id             String   @id @default(uuid())
+  userId         String
+  courseId       String?
+  subjectCode    String
+  subjectName    String
+  totalClasses   Int      @default(0)
+  attendedClasses Int     @default(0)
+  attendanceDate DateTime @default(now())
+  createdAt      DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course Course? @relation(fields: [courseId], references: [id], onDelete: SetNull)
+
+  @@index([userId, attendanceDate])
+  @@index([courseId])
+}
